@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Сердце — стенд (референс)</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #03050a; color: #8fb4c4;
+               font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; gap: 36px; }
+  .glass { width: 466px; height: 466px; border-radius: 50%; overflow: hidden; background: #000; }
+  svg { display: block; }
+  .panel { width: 250px; display: flex; flex-direction: column; gap: 10px; }
+  .panel h1 { font-size: 15px; color: #22d3ff; margin: 0 0 2px; letter-spacing: 2px; }
+  .panel label { display: block; font-size: 12px; color: #7aa2b5; margin-bottom: 2px; }
+  .panel input[type=range] { width: 100%; accent-color: #22d3ff; }
+  .val { float: right; color: #22d3ff; }
+  .row { margin-bottom: 6px; }
+  button { background: none; border: 1px solid #1c4a5e; color: #9cc9da; border-radius: 4px;
+           padding: 5px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: #22d3ff; color: #22d3ff; }
+  .hint { font-size: 11px; color: #456a7a; margin-top: 8px; }
+  @keyframes beat {
+    0% { filter: brightness(1.5); } 20% { filter: brightness(1.1); }
+    26% { filter: brightness(1.38); } 55% { filter: brightness(1); } 100% { filter: brightness(1.04); }
+  }
+  @keyframes ringbeat {
+    0% { filter: brightness(1); } 10% { filter: brightness(1.3); }
+    50% { filter: brightness(.88); } 100% { filter: brightness(1); }
+  }
+</style>
+</head>
+<body>
+  <div class="glass" id="glass"></div>
+  <div class="panel">
+    <h1>СЕРДЦЕ // СТЕНД</h1>
+    <div id="sliders"></div>
+    <button id="beatBtn">⏸ пауза пульса</button>
+    <div class="hint">«Яркость» — общая яркость рисунка; её значение перенесу в прошивку.<br>
+    «Скинуть» возвращает предложенный вариант.</div>
+  </div>
+
+<script>
+/* ---- параметры ---- */
+const P = {
+  bright:       { v: .55, min: .3,  max: 1,   step: .05, name: 'Яркость' },
+  triSize:      { v: 1,   min: .92, max: 1.06, step: .01, name: 'Размер треугольника' },
+  frameW:       { v: 22,  min: 14, max: 32, step: 1,   name: 'Толщина чёрных балок' },
+  coreR:        { v: 66,  min: 48, max: 84, step: 1,   name: 'Размер ядра' },
+  ringW:        { v: 29,  min: 16, max: 44, step: 1,   name: 'Синяя оправа ядра' },
+  spokeW:       { v: 22,  min: 14, max: 34, step: 1,   name: 'Толщина спиц' },
+  lampR:        { v: 26,  min: 14, max: 40, step: 1,   name: 'Размер ламп' },
+  winW:         { v: 1,   min: .7, max: 1.3, step: .05, name: 'Ширина верхних окон' },
+  pulse:        { v: .95, min: .4, max: 2,   step: .05, name: 'Период пульса, с' },
+};
+const DEFAULTS = Object.fromEntries(Object.entries(P).map(([k, o]) => [k, o.v]));
+
+const S = 466, CX = 233, CY = 233;
+const COS30 = Math.cos(Math.PI / 6), SIN30 = .5, K30 = Math.tan(Math.PI / 6);
+const rad = a => a * Math.PI / 180;
+/* точка на луче: угол от вершины (12 часов) по часовой, радиус */
+const P2 = (a, r) => [CX + Math.sin(rad(a)) * r, CY - Math.cos(rad(a)) * r];
+const f1 = n => (+n).toFixed(1);
+const pt = p => f1(p[0]) + ',' + f1(p[1]);
+const line = (a, b, w, col, extra = '') =>
+  `<line x1="${f1(a[0])}" y1="${f1(a[1])}" x2="${f1(b[0])}" y2="${f1(b[1])}" stroke="${col}" stroke-width="${f1(w)}" ${extra}/>`;
+
+let beatPaused = false;
+
+/* многоугольник со скруглёнными углами: вершины сдвигаем внутрь, потом обводим */
+function poly(pts, cr) {
+  const n = pts.length; let cx = 0, cy = 0;
+  pts.forEach(p => { cx += p[0] / n; cy += p[1] / n; });
+  const q = pts.map((p, i) => {
+    const a = pts[(i + n - 1) % n], b = pts[(i + 1) % n];
+    const u = [a[0] - p[0], a[1] - p[1]], v = [b[0] - p[0], b[1] - p[1]];
+    const lu = Math.hypot(u[0], u[1]), lv = Math.hypot(v[0], v[1]);
+    const dot = Math.max(-1, Math.min(1, (u[0] * v[0] + u[1] * v[1]) / (lu * lv)));
+    const bx = u[0] / lu + v[0] / lv, by = u[1] / lu + v[1] / lv, lb = Math.hypot(bx, by) || 1;
+    const t = cr / Math.cos(Math.acos(dot) / 2);
+    return [p[0] + bx / lb * t, p[1] + by / lb * t];
+  });
+  return { d: 'M' + q.map(pt).join('L') + 'Z', sw: 2 * cr };
+}
+/* равносторонний треугольник вершиной вниз, скруглённые углы rr */
+function rtri(cx, cy, R, rr) {
+  const q = R - 2 * rr;
+  return { d: `M${pt([cx, cy + q])}L${pt([cx - q * COS30, cy - q * SIN30])}L${pt([cx + q * COS30, cy - q * SIN30])}Z`, sw: 2 * rr };
+}
+const show = (s, attrs) => `<path d="${s.d}" stroke-width="${f1(s.sw)}" stroke-linejoin="round" ${attrs}/>`;
+
+function build() {
+  const ts = P.triSize.v, fw = P.frameW.v, Rc = P.coreR.v, ringW = P.ringW.v, sw = P.spokeW.v;
+  const Ro = Rc + 2 * ringW;
+
+  /* --- яркость: белое уходит в бледный циан, плазма опускается по зелёному --- */
+  const B = P.bright.v, u = Math.max(0, Math.min(1, (B - .3) / .7)), k = .4 + .6 * B;
+  const mixc = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+  const hex = c => '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
+  const WIN = hex(mixc([40, 170, 222], [246, 255, 254], u)), WCORE = hex(mixc([110, 215, 246], [255, 255, 255], u));
+  const GLOW = hex(mixc([40, 150, 205], [111, 228, 250], u));
+  const LAMP0 = hex(mixc([90, 225, 250], [242, 255, 255], u)), LAMP1 = hex(mixc([40, 210, 245], [180, 255, 255], u));
+  const LAMP2 = hex(mixc([20, 190, 240], [64, 240, 255], u));
+  const CORE = hex(mixc([170, 245, 250], [246, 255, 253], u)), CGLOW = hex(mixc([110, 210, 225], [166, 255, 255], u));
+  const ps = .5 + .5 * B, cy = g => `#00${Math.round(g * ps).toString(16).padStart(2, '0')}ff`;
+
+  /* --- контур плазмы: большой треугольник; сверху срезан перекладиной, углы - крутой кромкой --- */
+  const rho = 124.5 * ts, hw = rho / COS30, yTop = CY - 132 * ts, yJ = CY - 79 * ts;
+  const xLine = y => CX - hw + K30 * (y - CY);            /* внутренний край левой балки */
+  const xOutL = y => xLine(y) - fw / COS30;               /* внешний край левой балки */
+  const CTL = [CX - 176 * ts, yTop], CTR = [CX + 176 * ts, yTop];
+  const JL = [xLine(yJ), yJ], JR = [2 * CX - xLine(yJ), yJ], APEX = [CX, CY + 2 * rho];
+  const outline = `M${pt(CTL)}L${pt(CTR)}L${pt(JR)}L${pt(APEX)}L${pt(JL)}Z`;
+
+  /* --- окна: 3 сверху на перекладине, по 3 полосы слева и справа; между ними чёрные перегородки к центру --- */
+  const ww = P.winW.v, yb = yTop - fw, ySpT = CY + 5, wins = [];
+  const quad = (pts, cr) => ({ kind: 'p', s: poly(pts, cr) });
+  const mirror = pts => pts.map(p => [2 * CX - p[0], p[1]]);
+  const tL = [[CX - Math.sqrt(226 * 226 - 57 * 57), CY - 57], [CX - Math.sqrt(226 * 226 - 5 * 5), ySpT], [xOutL(ySpT) - 4, ySpT]];
+  const stripe = sgn => ({ kind: 's', d: `M${pt(P2(sgn * 105.6, 187))}A187 187 0 0 ${sgn > 0 ? 1 : 0} ${pt(P2(sgn * 126.35, 187))}` });
+  const wedge = sgn => {                                   /* сужается к вершине, идёт параллельно балке */
+    const a = i => 140.3 + 20.7 * i / 7, o = [];
+    for (let i = 0; i <= 7; i++) o.push(P2(sgn * a(i), 212));
+    for (let i = 7; i >= 0; i--) o.push(P2(sgn * a(i), 154.5 / Math.cos(rad(a(i) - 120))));
+    return { kind: 'w', d: 'M' + o.map(pt).join('L') + 'Z' };
+  };
+  wins.push(quad([[CX - 35 * ww, yb], [CX + 35 * ww, yb], [CX + 48 * ww, 15], [CX - 47 * ww, 15]], 12));
+  wins.push(quad([[CX + 57 * ww, yb], [CX + 145, yb], [CX + 101, 31], [CX + 62 * ww, 17]], 12));
+  wins.push(quad(mirror(tL), 8), stripe(1), wedge(1), wedge(-1), stripe(-1), quad(tL, 8));
+  wins.push(quad([[CX - 145, yb], [CX - 57 * ww, yb], [CX - 62 * ww, 17], [CX - 101, 31]], 12));
+  const paint = (w, body) => {
+    if (w.kind === 'p') return show(w.s, body ? 'fill="url(#winG)" stroke="url(#winG)"' : `fill="${GLOW}"`);
+    if (w.kind === 's') return `<path d="${w.d}" fill="none" stroke="${body ? WIN : GLOW}" stroke-width="48" stroke-linecap="round"/>` +
+      (body ? `<path d="${w.d}" fill="none" stroke="${WCORE}" stroke-width="22" stroke-linecap="round" opacity=".75"/>` : '');
+    return `<path d="${w.d}" ${body ? 'fill="url(#winG)" stroke="url(#winG)"' : `fill="${GLOW}"`} stroke-width="8" stroke-linejoin="round"/>`;
+  };
+  const glowM = wins.map(w => paint(w, false)).join(''), bodyM = wins.map(w => paint(w, true)).join('');
+
+  /* --- внутренний узел: ядро, оправа, спицы, лампы --- */
+  const kx = CX, ky = CY - 1, ringCy = ky - ringW * .4;
+  const corner = sgn => [kx + sgn * Ro * COS30, ringCy - Ro * SIN30];
+  const RCL = corner(-1), RCR = corner(1), RCA = [kx, ringCy + Ro];
+  const spokes = [-1, 1].map(sgn => {
+    const C = sgn < 0 ? RCL : RCR, T = sgn < 0 ? CTL : CTR;
+    const L = Math.hypot(T[0] - C[0], T[1] - C[1]), ux = (T[0] - C[0]) / L, uy = (T[1] - C[1]) / L;
+    const E = [T[0] - ux * 16, T[1] - uy * 16];                 /* не доходит до угла рамки */
+    const S0 = [C[0] - ux * 12, C[1] - uy * 12], cap = [E[0] - ux * 36, E[1] - uy * 36];
+    const nx = uy * sgn, ny = -Math.abs(ux), o = sw / 2 - 1.6;   /* нормаль: кромка сверху */
+    return line(S0, E, sw, '#0f78cc') +
+           line([S0[0] + nx * o, S0[1] + ny * o], [E[0] + nx * o, E[1] + ny * o], 1.6, '#4fb4f8', 'opacity=".55"') +
+           line(cap, [E[0] - ux * 11, E[1] - uy * 11], sw, '#052c78', 'stroke-linecap="round"');
+  }).join('');
+  const stem = line([kx, RCA[1] - 10], [kx, CY + 231], sw - 1, '#0b62bc') +
+    line([kx - sw / 2 + 1.6, RCA[1] - 10], [kx - sw / 2 + 1.6, CY + 231], 1.6, '#4fb4f8', 'opacity=".55"') +
+    line([kx + sw / 2 - 1.6, RCA[1] - 10], [kx + sw / 2 - 1.6, CY + 231], 1.6, '#4fb4f8', 'opacity=".55"') +
+    line([kx, CY + 162], [kx, CY + 182], sw - 1, '#052c78', 'stroke-linecap="round"');
+  const ringO = rtri(kx, ringCy, Ro, 12), core = rtri(kx, ky, Rc, 4);
+  const ear = Rc / 2, tabY = ky + Rc - 3;
+  /* 12 ламп: по четыре вдоль каждой стороны треугольника вокруг оправы */
+  const lr = 103 * ts, lc = [[kx - 2 * lr * COS30, ky - lr], [kx + 2 * lr * COS30, ky - lr], [kx, ky + 2 * lr]];
+  const lamps = [0, 1, 2].flatMap(i => [.2073, .4048, .6022, .7997].map(f => {
+    const a = lc[i], b = lc[(i + 1) % 3];
+    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+  })).map(l => `<circle cx="${f1(l[0])}" cy="${f1(l[1])}" r="${f1(P.lampR.v * 1.5)}" fill="url(#lamp)"/>`).join('');
+
+  document.getElementById('glass').innerHTML = `
+  <svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}">
+    <defs>
+      <clipPath id="clipGlass"><circle cx="${CX}" cy="${CY}" r="233"/></clipPath>
+      <clipPath id="clipRing"><circle cx="${CX}" cy="${CY}" r="226"/></clipPath>
+      <clipPath id="clipPlasma"><path d="${outline}"/></clipPath>
+      <linearGradient id="plasma" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="${cy(216)}"/><stop offset=".5" stop-color="${cy(204)}"/><stop offset="1" stop-color="${cy(192)}"/>
+      </linearGradient>
+      <radialGradient id="lamp">
+        <stop offset="0" stop-color="${LAMP0}" stop-opacity=".97"/><stop offset=".42" stop-color="${LAMP1}" stop-opacity=".88"/>
+        <stop offset=".72" stop-color="${LAMP2}" stop-opacity=".5"/><stop offset="1" stop-color="#00e8ff" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="ringG" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#0086c4"/><stop offset="1" stop-color="#00509c"/>
+      </linearGradient>
+      <radialGradient id="winG">
+        <stop offset="0" stop-color="${WCORE}"/><stop offset=".7" stop-color="${WCORE}"/><stop offset="1" stop-color="${WIN}"/>
+      </radialGradient>
+      <filter id="blur10" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="10"/></filter>
+      <filter id="blur12" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="12"/></filter>
+      <filter id="blur2" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2"/></filter>
+    </defs>
+    <g clip-path="url(#clipGlass)">
+      <rect width="${S}" height="${S}" fill="#000"/>
+      <circle cx="${CX}" cy="${CY}" r="229" fill="#03070c"/>
+      <circle cx="${CX}" cy="${CY}" r="228" fill="none" stroke="#0d1a26" stroke-width="1.6"/>
+
+      <g id="gWin" clip-path="url(#clipRing)">
+        <g filter="url(#blur12)" opacity="${(0.75 * k).toFixed(2)}">${glowM}</g>
+        ${bodyM}
+      </g>
+
+      <!-- чёрные балки: перекладина и две стороны, с тонкой подсветкой по кромке -->
+      <path d="${outline}" fill="none" stroke="#0c3450" stroke-width="${2 * fw + 3}" stroke-linejoin="round" opacity=".45"/>
+      <path d="${outline}" fill="none" stroke="#03070c" stroke-width="${2 * fw}" stroke-linejoin="round"/>
+
+      <g id="gPlasma" clip-path="url(#clipPlasma)">
+        <rect width="${S}" height="${S}" fill="url(#plasma)"/>
+        <path d="${outline}" fill="none" stroke="#003c9c" stroke-width="36" opacity=".3" filter="url(#blur10)"/>
+        <path d="${ringO.d}" fill="none" stroke="#0060b8" stroke-width="${ringO.sw + 26}" stroke-linejoin="round" opacity=".3" filter="url(#blur10)"/>
+        ${lamps}
+        ${spokes}${stem}
+        <path d="${ringO.d}" fill="url(#ringG)" stroke="url(#ringG)" stroke-width="${ringO.sw}" stroke-linejoin="round"/>
+        <path d="${ringO.d}" fill="none" stroke="#032a70" stroke-width="9" stroke-linejoin="round" opacity=".6" filter="url(#blur2)"/>
+        <path d="${rtri(kx, ringCy, Ro, 0).d}" fill="none" stroke="#2aa0f0" stroke-width="1.6" stroke-linejoin="round" opacity=".45"/>
+
+        <g id="gCore">
+          <path d="${core.d}" fill="${CGLOW}" stroke="${CGLOW}" stroke-width="${core.sw + 22}" stroke-linejoin="round" opacity="${(0.8 * k).toFixed(2)}" filter="url(#blur12)"/>
+          <g fill="${CORE}">
+            <path d="${core.d}" stroke="${CORE}" stroke-width="${core.sw}" stroke-linejoin="round"/>
+            <rect x="${f1(kx - Rc * COS30 - 5)}" y="${f1(ky - ear - 9)}" width="24" height="24" rx="7"/>
+            <rect x="${f1(kx + Rc * COS30 - 19)}" y="${f1(ky - ear - 9)}" width="24" height="24" rx="7"/>
+            <rect x="${f1(kx - 13)}" y="${f1(tabY - 9)}" width="26" height="18" rx="6"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </svg>`;
+
+  ['gPlasma', 'gCore'].forEach(id => {
+    document.getElementById(id).style.animation = beatPaused ? 'none' : `beat ${P.pulse.v}s infinite`;
+  });
+  document.getElementById('gWin').style.animation = beatPaused ? 'none' : `ringbeat ${P.pulse.v}s infinite`;
+}
+
+/* ---- панель ---- */
+const sl = document.getElementById('sliders');
+for (const [k, o] of Object.entries(P)) {
+  const d = document.createElement('div');
+  d.className = 'row';
+  d.innerHTML = `<label>${o.name} <span class="val" id="v_${k}">${o.v}</span></label>
+    <input type="range" id="s_${k}" min="${o.min}" max="${o.max}" step="${o.step}" value="${o.v}">`;
+  sl.appendChild(d);
+  d.querySelector('input').addEventListener('input', e => {
+    P[k].v = +e.target.value;
+    document.getElementById('v_' + k).textContent = e.target.value;
+    build();
+  });
+}
+const resetBtn = document.createElement('button');
+resetBtn.textContent = '↺ скинуть';
+resetBtn.onclick = () => {
+  for (const [k, v] of Object.entries(DEFAULTS)) { P[k].v = v; document.getElementById('s_' + k).value = v;
+    document.getElementById('v_' + k).textContent = v; }
+  build();
+};
+sl.appendChild(resetBtn);
+document.getElementById('beatBtn').onclick = e => {
+  beatPaused = !beatPaused;
+  e.target.textContent = beatPaused ? '▶ пуск пульса' : '⏸ пауза пульса';
+  build();
+};
+
+build();
+</script>
+</body>
+</html>

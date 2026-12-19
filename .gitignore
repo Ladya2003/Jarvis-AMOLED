@@ -1,0 +1,16 @@
+# build artefacts
+firmware/build/
+firmware/managed_components/
+firmware/sdkconfig.old
+
+# the upstream repo this project is modelled on (has its own history)
+reference/
+
+# design references (photos), memes
+sketch/
+memes/
+
+# local preview artefacts
+tools/preview/host/
+tools/preview/*.png
+tools/preview/*.ppm
