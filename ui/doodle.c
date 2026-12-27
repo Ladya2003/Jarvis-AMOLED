@@ -167,6 +167,12 @@ static float glyph(int icon, float x, float y)
         float pips = fminf(hypotf(x + 17, y + 17) - 7, fminf(hypotf(x, y) - 7, hypotf(x - 17, y - 17) - 7));
         return fmaxf(body, -pips);
     }
+    case ICON_CHAT: { /* a speech bubble with a tail and three dots */
+        float body = box(x, y - 7, 34, 24, 10);
+        float tail = segment(x, y, 10, 15, 0, 27, 4);
+        float dots = fminf(hypotf(x - 13, y - 7) - 4, fminf(hypotf(x, y) - 7, hypotf(x + 13, y - 7) - 4));
+        return fmaxf(fminf(body, tail), -dots);
+    }
     case ICON_MAZE: { /* two square rings, each with a way through (top, then bottom), and the goal in the middle */
         float outer = fmaxf(fabsf(box(x, y, 36, 36, 6)) - 4, -box(x, y + 36, 9, 9, 0));
         float inner = fmaxf(fabsf(box(x, y, 19, 19, 4)) - 4, -box(x, y - 19, 7, 9, 0));

@@ -46,6 +46,24 @@ tools/preview/host/host.exe tools/preview/host/firmware.ppm
 - `ui/voice.c` — синтез тихих звуков/реплик без сэмплов; `ui/imu.c`, `ui/mic.c` — датчики.
 - `firmware/main/main.c` — клей с BSP: подсветка (0x51), тактирование дисплея, часы
   (время сборки + ручная установка, хранится в NVS), батарея, шагомер.
+- `firmware/main/net.c` + `ui/net.h` — Wi-Fi (STA, fallback SoftAP «JARVIS»), httpd-сервер
+  (страница `page.html` вшита через EMBED_FILES), SNTP и чат с GLM (`api.z.ai`, модель в NVS).
+  Приложение «Джарвис» (`ui/chat.c`, регистр в `apps.c`) включает сеть на время своей работы
+  (+60 с grace), время от NTP прилетает через `net_time_ready/take_time` в `apps.c:timer_watch`.
+
+## Статус чата (важно для продолжения)
+
+- Работает: Wi-Fi, страница с телефона, чат устройство↔телефон, NTP (часы синхронизируются).
+- **Не работает**: TLS до `api.z.ai` с устройства — `esp_http_client_perform` падает, юзеру
+  рисуется «связь с базой потеряна». С ПК тот же запрос и ключ проходят. NTP/DNS на устройстве
+  ок, так что подозревые: mbedtls-рукопожатие (память internal ~72 КБ свободно) или сертификат.
+  Смотреть `ESP_LOGI(TAG="net", ...)` строки `glm: perform err=0x…` — точный код ошибки.
+- Ключ/SSID лежат в NVS (namespace `net`: ssid, pass, key, model, tz). Их можно заливать и без
+  телефона: `nvs_partition_gen.py generate csv bin 0x6000` + `esptool write_flash 0x9000 bin`
+  (кодировка строк в CSV — `string`, не `str`!).
+- Сериальный лог: serlog.py при открытии порта **перезапускает плату**; вывод в файл буферизуется —
+  запускать с `python -u` (или PYTHONUNBUFFERED=1), иначе grep по живому файлу не работает.
+  Не держи два serlog'а сразу: COM3 один, второй получит PermissionError.
 
 ## Правила
 

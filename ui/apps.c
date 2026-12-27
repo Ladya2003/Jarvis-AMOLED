@@ -2,9 +2,11 @@
    open() and cleans its timers in close(); logic and rules come from Pip-KeyPet, the look
    is the HUD skin (cells, block digits, scan-lines). The games live under "Игры". */
 #include "doodle.h"
+#include "chat.h"
 #include "heart.h"
 #include "maze.h"
 #include "mic.h"
+#include "net.h"
 #include "shell.h"
 #include "theme.h"
 #include "voice.h"
@@ -212,6 +214,7 @@ static void timer_ui(lv_timer_t *t)
 static void timer_watch(lv_timer_t *t) /* runs always: rings even when the app is closed */
 {
     (void)t;
+    if (net_time_ready()) shell_set_time(net_take_time()); /* NTP landed: adopt the wall clock */
     if (tm_.running && timer_left() == 0) {
         tm_.running = false;
         tm_.left_ms = (uint32_t)tm_.minutes * 60000;
@@ -1517,6 +1520,8 @@ const app_t apps[] = {
      .button = timer_button},
     {.id = "stopwatch", .name = "Секундомер", .icon = ICON_STOPWATCH, .color = 0xFF7A6E, .open = sw_open, .close = sw_close,
      .button = sw_button},
+    {.id = "chat", .name = "Джарвис", .icon = ICON_CHAT, .color = 0x22D3EE, .open = chat_open,
+     .close = chat_close, .awake = true},
     {.id = "games", .name = "Игры", .icon = ICON_GAME, .color = 0x9A6BFF, .open = games_open},
     /* the games, listed by "Игры" and not in the menu */
     {.id = "ball", .name = "Шарик", .icon = ICON_GAME, .open = game_open, .close = game_close, .imu = game_imu,
@@ -1532,6 +1537,6 @@ const app_t apps[] = {
      .button = mz_button, .group = "games"},
 };
 const int app_total = sizeof apps / sizeof apps[0];
-const int app_count = 5; /* the games above are not in the menu */
+const int app_count = 6; /* the games above are not in the menu */
 
 void apps_init(void) { lv_timer_create(timer_watch, 250, NULL); }

@@ -27,6 +27,7 @@
 #include "shell.h"
 #include "theme.h"
 #include "mic.h"
+#include "net.h"
 #include "voice.h"
 
 static const char *TAG = "jarvis";
@@ -637,4 +638,6 @@ void app_main(void)
     voice_init(AUDIO_RATE);
     xTaskCreate(sensors_task, "sensors", 4096, NULL, 5, NULL);
     xTaskCreate(audio_task, "audio", 4096, NULL, 6, NULL);
+
+    net_start(); /* Wi-Fi sleeps until the chat app opens it */
 }

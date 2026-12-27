@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS // чат</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #04070c; color: #bfe8f4; font: 15px/1.45 system-ui, sans-serif; }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 18px 14px 90px; }
+  h1 { font-size: 15px; letter-spacing: 3px; color: #22d3ff; margin: 4px 0 2px; }
+  .sub { font-size: 12px; color: #48788c; margin-bottom: 14px; }
+  #log { display: flex; flex-direction: column; gap: 10px; }
+  .m { border: 1px solid #123242; border-radius: 12px; padding: 8px 12px; background: #071018; }
+  .m.u { border-color: #244a5c; }
+  .m.j { background: #081420; }
+  .who { font-size: 11px; letter-spacing: 2px; color: #4d90a8; margin-bottom: 3px; }
+  .m.j .who { color: #22d3ff; }
+  .t { white-space: pre-wrap; word-break: break-word; }
+  form { position: fixed; left: 0; right: 0; bottom: 0; background: #04070cee; padding: 10px 14px;
+         display: flex; gap: 8px; }
+  input[type=text] { flex: 1; background: #081420; border: 1px solid #1c4a5e; color: #dff6ff;
+                     border-radius: 10px; padding: 11px 12px; font: inherit; }
+  input[type=text]:focus { outline: none; border-color: #22d3ff; }
+  button { background: #0d2a3a; color: #9fe6ff; border: 1px solid #1c4a5e; border-radius: 10px;
+           padding: 11px 18px; font: inherit; cursor: pointer; }
+  button:hover { border-color: #22d3ff; }
+  button:disabled { opacity: .45; }
+  details { margin-top: 26px; border: 1px solid #123242; border-radius: 12px; padding: 10px 12px; }
+  summary { cursor: pointer; color: #4d90a8; letter-spacing: 1px; font-size: 13px; }
+  label { display: block; font-size: 12px; color: #48788c; margin: 10px 0 3px; }
+  details input { width: 100%; box-sizing: border-box; }
+  .row2 { display: flex; gap: 8px; } .row2 > div { flex: 1; }
+  #note { font-size: 12px; color: #22d3ff; margin-top: 10px; min-height: 16px; }
+  .off { color: #6fa8bf; font-style: italic; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>JARVIS // ЧАТ</h1>
+  <div class="sub" id="st">подключение…</div>
+  <div id="log"><div class="off">история пуста</div></div>
+
+  <details>
+    <summary>НАСТРОЙКИ (Wi-Fi, ключ Z.ai, модель)</summary>
+    <label>Wi-Fi: имя сети</label><input id="ssid" placeholder="имя домашней сети">
+    <label>Wi-Fi: пароль</label><input id="pass" type="password" placeholder="пароль сети">
+    <label>Ключ API Z.ai (api.z.ai, «API keys»)</label><input id="key" placeholder="вставь ключ, он останется в браслете">
+    <div class="row2">
+      <div><label>Модель</label><input id="model" placeholder="glm-4.5-flash"></div>
+      <div><label>Часовой пояс</label><input id="tz" placeholder="MSK-3"></div>
+    </div>
+    <div id="note"></div>
+    <p><button id="save">Сохранить и перезапустить браслет</button></p>
+  </details>
+</div>
+<form id="f">
+  <input type="text" id="in" placeholder="спроси Джарвиса…" autocomplete="off">
+  <button id="send">▶</button>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+const to = ms => { const c = new AbortController(); setTimeout(() => c.abort(), ms); return c.signal; };
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const NAMES = ['ТЫ', 'ДЖАРВИС'];
+
+function add(r, t) {
+  if (!$('#log').children.length || $('#log').firstChild.className.includes('off')) $('#log').innerHTML = '';
+  const d = document.createElement('div');
+  d.className = 'm ' + (r ? 'j' : 'u');
+  d.innerHTML = `<div class="who">${NAMES[r]}</div><div class="t">${esc(t)}</div>`;
+  $('#log').appendChild(d);
+  window.scrollTo({top: 1e9, behavior: 'smooth'});
+}
+
+async function load() {
+  try {
+    const h = await (await fetch('/api/history', {signal: to(4000)})).json();
+    if (h.msgs && h.msgs.length) { $('#log').innerHTML = ''; h.msgs.forEach(m => add(m.r, m.t)); }
+    const s = await (await fetch('/api/status', {signal: to(4000)})).json();
+    const st = {0: 'Wi-Fi выключен — открой «Джарвис» на браслете', 1: 'режим настройки',
+                2: 'подключаюсь к Wi-Fi…', 3: 'готово', 4: 'не подключилось — проверь настройки'}[s.state] || '';
+    const extra = s.state === 3 ? ` · http://${s.ip}` : s.state === 1 ? ' · Wi-Fi «JARVIS», открой http://192.168.4.1' : '';
+    $('#st').textContent = st + extra + (s.key ? '' : ' · ключ API не задан');
+    const can = s.state === 3 && s.key;
+    $('#in').disabled = $('#send').disabled = !can;
+    $('#in').placeholder = can ? 'спроси Джарвиса…' : 'сначала настройки и Wi-Fi';
+    $('#ssid').placeholder = s.ssid_str ? 'сохранено: ' + s.ssid_str : 'имя домашней сети';
+    $('#key').placeholder = s.key ? 'ключ сохранён (новый — чтобы заменить)' : 'вставь ключ, он останется в браслете';
+    if (!$('#model').value) $('#model').value = s.model || '';
+    if (!$('#tz').value) $('#tz').value = s.tz || '';
+  } catch (e) { $('#st').textContent = 'нет связи с браслетом'; }
+}
+
+$('#f').onsubmit = async e => {
+  e.preventDefault();
+  const t = $('#in').value.trim();
+  if (!t || $('#send').disabled) return;
+  $('#in').value = ''; $('#send').disabled = true;
+  add(0, t);
+  const w = document.createElement('div');
+  w.className = 'm j'; w.innerHTML = '<div class="who">ДЖАРВИС</div><div class="t off">думаю…</div>';
+  $('#log').appendChild(w); window.scrollTo({top: 1e9, behavior: 'smooth'});
+  try {
+    const r = await (await fetch('/api/chat', {method: 'POST', body: JSON.stringify({text: t}), signal: to(45000)})).json();
+    w.remove();
+    if (r.reply) add(1, r.reply); else add(1, 'ошибка: ' + (r.error || 'нет ответа'));
+  } catch (e) { w.remove(); add(1, 'связь с браслетом оборвалась'); }
+  $('#send').disabled = false; $('#in').focus();
+};
+
+$('save').onclick = async () => {
+  $('note').textContent = 'сохраняю…';
+  const body = {};
+  for (const [k, id] of [['ssid','ssid'],['pass','pass'],['key','key'],['model','model'],['tz','tz']])
+    if ($(id).value.trim()) body[k] = $(id).value.trim();
+  try {
+    const r = await (await fetch('/api/config', {method: 'POST', body: JSON.stringify(body)})).json();
+    $('note').textContent = r.reboot ? 'сохранено — браслет перезапускается, страница подхватится сама…'
+                                     : 'ничего не изменилось';
+  } catch (e) { $('note').textContent = 'сохранено — браслет перезапускается, страница подхватится сама…'; }
+  let tries = 0;
+  const t = setInterval(async () => {
+    tries++;
+    try { const s = await (await fetch('/api/status', {signal: to(4000)})).json();
+      if (s.state !== undefined) { clearInterval(t); $('note').textContent = 'браслет снова в сети'; load(); } } catch (e) {}
+    if (tries > 60) { clearInterval(t); $('note').textContent = 'не дождались — обнови страницу'; }
+  }, 2000);
+};
+
+load();
+$('#in').focus();
+</script>
+</body>
+</html>
